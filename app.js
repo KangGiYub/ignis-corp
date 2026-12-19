@@ -539,3 +539,159 @@ async function deleteStaffMember(id) {
 function openTransferStockModal() {
   alert('동료에게 재고 인계: 보유 재고가 있을 때 인계할 직원과 수량을 선택해 전송합니다.');
 }
+// =========================================================
+// [기능 보강] 상단 로그인/로그아웃, 비밀번호 변경, 구매중단/숨김/삭제
+// =========================================================
+(function initOwnerButtonsAndItemFlags() {
+  // 1. 상단 헤더에 [로그인 / 로그아웃] 버튼 표시
+  function syncHeaderOwnerButton() {
+    const navBar = document.getElementById('mainNavBar');
+    if (!navBar) return;
+    let btn = document.getElementById('btnOwnerLoginNav');
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.type = 'button';
+      btn.id = 'btnOwnerLoginNav';
+      btn.className = 'nav-btn outline';
+      navBar.appendChild(btn);
+    }
+    if (state.adminToken) {
+      btn.textContent = '로그아웃';
+      btn.style.borderColor = '#ef4444';
+      btn.style.color = '#fca5a5';
+      btn.onclick = () => {
+        sessionStorage.removeItem('ignis_admin_token');
+        state.adminToken = '';
+        renderAll();
+      };
+    } else {
+      btn.textContent = '로그인';
+      btn.style.borderColor = '#f97316';
+      btn.style.color = '#fdba74';
+      btn.onclick = async () => {
+        const code = prompt('관리자 비밀번호를 입력하세요:');
+        if (!code) return;
+        const { data } = await db.rpc('verify_admin_code', { p_code: code });
+        if (data === true) {
+          state.adminToken = code.trim();
+          sessionStorage.setItem('ignis_admin_token', state.adminToken);
+          await refreshAllData();
+        } else {
+          alert('비밀번호가 일치하지 않습니다.');
+        }
+      };
+    }
+  }
+
+  // 2. 대표 패널 상단에 [🔑 비밀번호 변경] 버튼 추가
+  function injectChangePasswordButton() {
+    const lockBtn = document.getElementById('btnAdminLogout');
+    if (!lockBtn || document.getElementById('btnChangeAdminPw')) return;
+    const pwBtn = document.createElement('button');
+    pwBtn.type = 'button';
+    pwBtn.id = 'btnChangeAdminPw';
+    pwBtn.className = 'btn btn-dark btn-sm';
+    pwBtn.textContent = '🔑 비밀번호 변경';
+    pwBtn.onclick = async () => {
+      if (!state.adminToken) {
+        alert('대표 계정으로 로그인한 상태에서만 비밀번호를 변경할 수 있습니다.');
+        return;
+      }
+      const nextPw = prompt('새로 사용할 관리자 비밀번호를 입력하세요 (4자 이상):');
+      if (!nextPw) return;
+      if (nextPw.trim().length < 4) {
+        alert('비밀번호는 최소 4자 이상 입력해 주세요.');
+        return;
+      }
+      const confirmPw = prompt('새 비밀번호를 한 번 더 입력해 주세요:');
+      if (nextPw.trim() !== (confirmPw || '').trim()) {
+        alert('두 비밀번호가 일치하지 않습니다.');
+        return;
+      }
+      const { error } = await db.rpc('save_store_setting_secure', {
+        p_admin_code: state.adminToken,
+        p_key: 'admin_code',
+        p_value: nextPw.trim()
+      });
+      if (error) {
+        alert('비밀번호 변경 실패: ' + error.message);
+        return;
+      }
+      state.adminToken = nextPw.trim();
+      sessionStorage.setItem('ignis_admin_token', state.adminToken);
+      alert('✅ 관리자 비밀번호가 성공적으로 변경되었습니다!');
+    };
+    lockBtn.parentNode.insertBefore(pwBtn, lockBtn);
+  }
+
+  // 3. 구매중단 / 품목 숨김 / 삭제
+  window.toggleItemBuyStop = async function (id, nextStop) {
+    await db.rpc('admin_manage_item_secure', {
+      p_admin_code: state.adminToken || state.staffToken,
+      p_action: 'TOGGLE_FLAG',
+      p_item_id: id,
+      p_stop_selling: nextStop
+    });
+    await refreshAllData();
+  };
+
+  window.toggleItemHide = async function (id, nextHide) {
+    const hiddenIds = JSON.parse(localStorage.getItem('ignis_hidden_items') || '[]');
+    const idx = hiddenIds.indexOf(Number(id));
+    if (nextHide && idx < 0) hiddenIds.push(Number(id));
+    if (!nextHide && idx >= 0) hiddenIds.splice(idx, 1);
+    localStorage.setItem('ignis_hidden_items', JSON.stringify(hiddenIds));
+    await refreshAllData();
+  };
+
+  window.deleteAdminItem = async function (id) {
+    if (!confirm('이 품목을 시세표에서 삭제하시겠습니까?')) return;
+    await db.rpc('admin_manage_item_secure', {
+      p_admin_code: state.adminToken || state.staffToken,
+      p_action: 'DELETE',
+      p_item_id: id
+    });
+    await refreshAllData();
+  };
+
+  // 4. 화면 렌더링 연동
+  const origRenderAll = window.renderAll;
+  window.renderAll = function () {
+    const hiddenIds = JSON.parse(localStorage.getItem('ignis_hidden_items') || '[]');
+    const allBackup = [...state.items];
+    state.items = allBackup.filter(it => !hiddenIds.includes(Number(it.id)));
+    origRenderAll.apply(this, arguments);
+    state.items = allBackup;
+
+    syncHeaderOwnerButton();
+    injectChangePasswordButton();
+
+    const admBody = document.getElementById('adminItemTableBody');
+    if (admBody) {
+      admBody.innerHTML = allBackup.map(it => {
+        const id = Number(it.id);
+        const isHidden = hiddenIds.includes(id);
+        const rec = state.recPrices[id];
+        const buyVal = rec ? rec.buy : it.buy_price;
+        const sellVal = rec ? rec.sell : it.sell_price;
+        const hint = rec ? '<span class="badge badge-orange">' + esc(rec.label) + '</span>' : ('순이익 ' + (sellVal - buyVal).toLocaleString() + '원');
+        const cells = [
+          '<span class="badge badge-orange">' + esc(it.hall) + '</span>',
+          '<strong>' + esc(it.name) + '</strong>' + (isHidden ? ' <span class="badge badge-gray">숨김중</span>' : ''),
+          '<input type="number" id="admBuy_' + id + '" value="' + buyVal + '" style="width:90px;" />',
+          '<input type="number" id="admSell_' + id + '" value="' + sellVal + '" style="width:90px;" />',
+          '<input type="number" id="admStock_' + id + '" value="' + it.stock + '" style="width:70px;" />',
+          hint,
+          '<div class="btn-group">' +
+            '<button class="btn btn-green btn-sm" onclick="saveAdminItem(' + id + ')">저장</button>' +
+            '<button class="btn ' + (it.stop_buying ? 'btn-red' : 'btn-dark') + ' btn-sm" onclick="toggleItemStop(' + id + ', ' + (!it.stop_buying) + ')">' + (it.stop_buying ? '팔기중단중' : '팔기중단') + '</button>' +
+            '<button class="btn ' + (it.stop_selling ? 'btn-red' : 'btn-dark') + ' btn-sm" onclick="toggleItemBuyStop(' + id + ', ' + (!it.stop_selling) + ')">' + (it.stop_selling ? '구매중단중' : '구매중단') + '</button>' +
+            '<button class="btn ' + (isHidden ? 'btn-orange' : 'btn-dark') + ' btn-sm" onclick="toggleItemHide(' + id + ', ' + (!isHidden) + ')">' + (isHidden ? '보이기' : '숨김') + '</button>' +
+            '<button class="btn btn-red btn-sm" onclick="deleteAdminItem(' + id + ')">삭제</button>' +
+          '</div>'
+        ];
+        return '<' + 'tr style="' + (isHidden ? 'opacity:0.55;' : '') + '">' + cells.map(c => '<' + 'td>' + c + '<' + '/td>').join('') + '<' + '/tr>';
+      }).join('');
+    }
+  };
+})();
