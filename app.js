@@ -1176,3 +1176,98 @@ document.getElementById('btnStaffLogin')?.addEventListener('click', async functi
   sessionStorage.setItem('ignis_current_staff', JSON.stringify(data));
   await refreshAllData();
 }, true);
+// =========================================================
+// [마무리 연결] 좌측 실시간 근무자 위젯 & 직원 단말기 재고·정산·인계
+// =========================================================
+(function initSidebarAndStaffTerminal() {
+  async function updateSidebarWorkingStaff() {
+    const box = document.getElementById('workingStaffList');
+    const hrs = document.getElementById('sidebarHoursText');
+    if (hrs && state.businessHours) hrs.textContent = state.businessHours;
+    if (!box) return;
+
+    const { data } = await db.rpc('get_working_staff_public');
+    const list = Array.isArray(data) ? data : [];
+    box.innerHTML = list.length === 0
+      ? '<div style="font-size:12.5px; color:#9ca3af; padding:8px 0;">🔴 현재 근무중인 담당자가 없습니다.<br>(예약 남겨주시면 출근 후 연락드립니다)</div>'
+      : list.map(m => '<div style="background:#10131a; border:1px solid #272c3a; border-radius:8px; padding:8px 10px; margin-bottom:6px; font-size:12.5px;"><strong>🟢 ' + esc(m.name) + '</strong> <span class="badge badge-orange">' + esc(m.role) + '</span><div style="color:#9ca3af; margin-top:3px;">연락처: ' + esc(m.contact || '미등록') + '</div></div>').join('');
+  }
+
+  function updateStaffTerminalBody() {
+    const box = document.getElementById('myStaffStocksBox');
+    const title = document.getElementById('staffPanelTitle');
+    if (!box || !state.currentStaff) return;
+
+    const myName = state.currentStaff.name;
+    const me = state.adminManagers.find(m => Number(m.id) === Number(state.currentStaff.id));
+    if (title) {
+      title.innerHTML = '🪪 ' + esc(myName) + ' (' + esc(state.currentStaff.role) + ') 근무 단말기 ' + (me?.is_working ? '<span class="badge badge-green">🟢 근무중</span>' : '<span class="badge badge-red">🔴 부재중</span>');
+    }
+
+    const myStocks = state.staffStocks.filter(s => s.staff_name === myName && Number(s.qty) > 0);
+    const myDone = state.orders.filter(o => o.status === '거래완료' && String(o.handler_name || '').startsWith(myName));
+    const salesSum = myDone.filter(o => o.type === '구매 신청').reduce((a, b) => a + Number(b.total_price || 0), 0);
+    const buySum = myDone.filter(o => o.type === '판매 신청').reduce((a, b) => a + Number(b.total_price || 0), 0);
+
+    const stockBadges = myStocks.length === 0
+      ? '<span style="color:#9ca3af;">현재 개인 보유 분산 재고가 없습니다.</span>'
+      : myStocks.map(s => '<span class="badge badge-orange" style="margin-right:4px;">' + esc(s.item_name) + ' ' + Number(s.qty).toLocaleString() + '개</span>').join('');
+
+    box.innerHTML = [
+      '<div style="background:#10131a; padding:10px 12px; border-radius:8px; margin-bottom:8px;">',
+        '<div style="margin-bottom:6px;"><strong>📦 내 보유 재고:</strong> ' + stockBadges + '</div>',
+        '<div><strong>💰 처리 실적:</strong> 완료 ' + myDone.length + '건 · 손님 판매 수령액 <strong style="color:#4ade80;">' + salesSum.toLocaleString() + '원</strong> · 손님 매입 지급액 <strong style="color:#60a5fa;">' + buySum.toLocaleString() + '원</strong></div>',
+      '</div>'
+    ].join('');
+  }
+
+  window.openTransferStockModal = function () {
+    if (!state.currentStaff) return;
+    const myName = state.currentStaff.name;
+    const myStocks = state.staffStocks.filter(s => s.staff_name === myName && Number(s.qty) > 0);
+    const others = state.adminManagers.filter(m => m.name !== myName);
+
+    if (myStocks.length === 0) {
+      alert('인계할 개인 보유 재고가 없습니다.');
+      return;
+    }
+    if (others.length === 0) {
+      alert('인계받을 다른 등록 직원이 없습니다.');
+      return;
+    }
+
+    openModal([
+      '<h3>🔄 동료에게 전산 재고 인계</h3>',
+      '<div class="form-group"><label>인계할 품목</label><select id="trItemSel">' + myStocks.map(s => '<option value="' + s.item_id + '" data-name="' + esc(s.item_name) + '">' + esc(s.item_name) + ' (보유 ' + s.qty + '개)</option>').join('') + '</select></div>',
+      '<div class="form-group"><label>인계받을 동료</label><select id="trToStaffSel">' + others.map(m => '<option value="' + esc(m.name) + '">' + esc(m.name) + ' (' + esc(m.role) + ')</option>').join('') + '</select></div>',
+      '<div class="form-group"><label>인계 수량 (개)</label><input type="number" id="trQtyInput" min="1" value="1" /></div>',
+      '<div class="form-group"><label>특이사항 메모 (선택)</label><input type="text" id="trMemoInput" placeholder="예: 퇴근 전 교대 인계" /></div>',
+      '<div class="btn-group" style="justify-content:flex-end;"><button class="btn btn-dark" onclick="closeModal()">취소</button><button class="btn btn-orange" onclick="submitTransferStock()">인계 확정</button></div>'
+    ].join(''));
+  };
+
+  window.submitTransferStock = async function () {
+    const sel = document.getElementById('trItemSel');
+    const itemId = Number(sel?.value);
+    const itemName = sel?.options[sel.selectedIndex]?.dataset.name || '';
+    const toStaff = document.getElementById('trToStaffSel')?.value || '';
+    const qty = Math.max(1, parseInt(document.getElementById('trQtyInput')?.value, 10) || 1);
+    const memo = document.getElementById('trMemoInput')?.value.trim() || '';
+
+    const { error } = await db.rpc('transfer_staff_stock_secure', {
+      p_staff_code: state.staffToken, p_from_staff: state.currentStaff.name, p_to_staff: toStaff,
+      p_item_id: itemId, p_item_name: itemName, p_qty: qty, p_memo: memo
+    });
+    if (error) { alert('인계 실패: ' + error.message); return; }
+    closeModal();
+    await refreshAllData();
+    alert('✅ 재고 인계가 완료되었으며 디스코드에 자동 보고되었습니다.');
+  };
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    updateSidebarWorkingStaff();
+    updateStaffTerminalBody();
+  };
+})();
