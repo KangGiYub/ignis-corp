@@ -695,3 +695,350 @@ function openTransferStockModal() {
     }
   };
 })();
+// =========================================================
+// [추가 기능 - 파트 1/3] 로비 인기 품목 TOP 6 & 공지사항 작성/삭제
+// =========================================================
+(function initLobbyPopularAndNoticeModule() {
+  // 1. 전체 로비 하단 인기 품목 TOP 6 자동 생성 및 렌더링
+  function renderLobbyPopularItems() {
+    const hallGuide = document.getElementById('hallGuideSection');
+    if (!hallGuide) return;
+
+    let popCard = document.getElementById('lobbyPopularSection');
+    if (!popCard) {
+      popCard = document.createElement('div');
+      popCard.id = 'lobbyPopularSection';
+      popCard.className = 'card';
+      popCard.style.borderTop = '3px solid #f97316';
+      hallGuide.parentNode.insertBefore(popCard, hallGuide.nextSibling);
+    }
+
+    const isLobby = !state.isHistoryView && state.currentHall === 'ALL';
+    popCard.classList.toggle('hidden', !isLobby || state.items.length === 0);
+    if (!isLobby || state.items.length === 0) return;
+
+    // 최근 거래량 집계 후 상위 6개 선정 (거래 내역이 적으면 기본 등록순 보충)
+    const countMap = {};
+    state.orders.forEach(o => {
+      const k = String(o.item_name || '').trim();
+      countMap[k] = (countMap[k] || 0) + (Number(o.qty) || 1);
+    });
+    const sorted = [...state.items].sort((a, b) => (countMap[b.name] || 0) - (countMap[a.name] || 0)).slice(0, 6);
+
+    const rows = sorted.map((it, idx) => {
+      const cells = [
+        '<span class="badge badge-orange">TOP ' + (idx + 1) + '</span>',
+        '<span class="badge badge-gray">' + esc(it.hall) + '</span>',
+        '<strong>' + esc(it.name) + '</strong>',
+        '<strong style="color:#60a5fa;">' + Number(it.buy_price).toLocaleString() + '원</strong>',
+        '<strong style="color:#4ade80;">' + Number(it.sell_price).toLocaleString() + '원</strong>',
+        Number(it.stock) <= 0 ? '<span class="badge badge-red">품절</span>' : Number(it.stock).toLocaleString() + '개',
+        buildItemActionHtml(it)
+      ];
+      return '<' + 'tr>' + cells.map(c => '<' + 'td>' + c + '<' + '/td>').join('') + '<' + '/tr>';
+    }).join('');
+
+    popCard.innerHTML = [
+      '<div class="card-header"><div><div class="card-title">🔥 실시간 인기 거래 품목 TOP 6</div><div class="card-sub">이그니스 상사에서 가장 활발하게 거래되는 핵심 품목입니다.</div></div></div>',
+      '<div class="table-wrap"><' + 'table><' + 'thead><' + 'tr><th>순위</th><th>관 구분</th><th>품목명</th><th>상점에 판매가(팔 때)</th><th>상점에서 구매가(살 때)</th><th>현재 재고</th><th>빠른 거래</th><' + '/tr><' + '/thead><' + 'tbody>' + rows + '<' + '/tbody><' + '/table></div>'
+    ].join('');
+  }
+
+  // 2. 공지사항 탭 작성 버튼 및 삭제 연동
+  function enhanceNoticeSection() {
+    const noticeSec = document.getElementById('noticeSection');
+    if (!noticeSec) return;
+    const isAdmin = Boolean(state.adminToken || state.currentStaff?.role === '지배인');
+    const header = noticeSec.querySelector('.card-header');
+    if (header) {
+      let addBtn = document.getElementById('btnOpenNoticeWrite');
+      if (isAdmin && !addBtn) {
+        addBtn = document.createElement('button');
+        addBtn.type = 'button';
+        addBtn.id = 'btnOpenNoticeWrite';
+        addBtn.className = 'btn btn-orange btn-sm';
+        addBtn.textContent = '+ 공지사항 작성';
+        addBtn.onclick = openNoticeWriteModal;
+        header.appendChild(addBtn);
+      } else if (!isAdmin && addBtn) {
+        addBtn.remove();
+      }
+    }
+
+    const nWrap = document.getElementById('noticeListContainer');
+    if (nWrap && state.notices.length > 0) {
+      nWrap.innerHTML = state.notices.map(n => [
+        '<div style="background:#10131a; border:1px solid #272c3a; padding:14px; border-radius:8px; margin-bottom:10px;">',
+          '<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">',
+            '<strong>' + (n.is_pinned ? '📌 ' : '') + esc(n.title) + '</strong>',
+            isAdmin ? '<button class="btn btn-red btn-sm" onclick="deleteStoreNotice(' + Number(n.id) + ')">삭제</button>' : '',
+          '</div>',
+          '<p style="font-size:13px; color:#d1d5db; margin-top:6px; white-space:pre-line;">' + esc(n.content) + '</p>',
+        '</div>'
+      ].join('')).join('');
+    }
+  }
+
+  window.openNoticeWriteModal = function () {
+    openModal([
+      '<h3>📢 새 공지사항 등록</h3>',
+      '<div class="form-group"><label>공지 제목</label><input type="text" id="nTitleInput" placeholder="예: [안내] 주말 영업시간 및 특별 매입 안내" /></div>',
+      '<div class="form-group"><label>공지 내용</label><textarea id="nBodyInput" rows="5" placeholder="손님들께 안내할 공지 내용을 입력하세요."></textarea></div>',
+      '<label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:#fdba74; margin-bottom:14px;"><input type="checkbox" id="nPinChk" checked style="width:15px; height:15px;" /> 상단 중요 공지로 고정(📌)</label>',
+      '<div class="btn-group" style="justify-content:flex-end;"><button class="btn btn-dark" onclick="closeModal()">취소</button><button class="btn btn-orange" onclick="submitNewNotice()">공지 등록</button></div>'
+    ].join(''));
+  };
+
+  window.submitNewNotice = async function () {
+    const title = document.getElementById('nTitleInput')?.value.trim();
+    const content = document.getElementById('nBodyInput')?.value.trim();
+    const is_pinned = Boolean(document.getElementById('nPinChk')?.checked);
+    if (!title || !content) { alert('제목과 내용을 입력해 주세요.'); return; }
+    const { error } = await db.rpc('admin_manage_notice_secure', {
+      p_admin_code: state.adminToken || state.staffToken, p_action: 'INSERT', p_title: title, p_content: content, p_is_pinned: is_pinned
+    });
+    if (error) { alert('등록 실패 (하단 SQL 실행 필요): ' + error.message); return; }
+    closeModal();
+    await refreshAllData();
+  };
+
+  window.deleteStoreNotice = async function (id) {
+    if (!confirm('이 공지사항을 삭제하시겠습니까?')) return;
+    await db.rpc('admin_manage_notice_secure', {
+      p_admin_code: state.adminToken || state.staffToken, p_action: 'DELETE', p_notice_id: id
+    });
+    await refreshAllData();
+  };
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    renderLobbyPopularItems();
+    enhanceNoticeSection();
+  };
+})();
+// =========================================================
+// [추가 기능 - 파트 2/3] 접속 안내 팝업 편집기 & 오늘 하루 보지 않기
+// =========================================================
+(function initIgnisWelcomePopupModule() {
+  const HIDE_KEY = 'ignis_hide_popup_v1';
+  const DEFAULT_POPUP = {
+    enabled: true,
+    version: 'init-v1',
+    title: '🔥 이그니스 상사(IGNIS CORP) 공식 거래소 오픈 안내',
+    body: '• 1관 광산주력관: 철주괴·금주괴·석탄·숯 직영 시세 가동중\n• 2관 벌목·미화관: 나무·알루미늄·화약 위탁 매입\n• 3관 프리미엄 특설관: 각종 확장권 및 시즌 한정 아이템 거래'
+  };
+
+  function getTodayStr() {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  async function initAndShowPopup() {
+    let cfg = { ...DEFAULT_POPUP };
+    try {
+      const { data } = await db.from('store_settings').select('value').eq('key', 'welcome_popup_config').maybeSingle();
+      if (data?.value) cfg = { ...cfg, ...JSON.parse(data.value) };
+    } catch (e) {}
+
+    window._ignisPopupCfg = cfg;
+    fillPopupEditor(cfg);
+
+    if (!cfg.enabled || !cfg.title) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(HIDE_KEY) || 'null');
+      if (saved && saved.date === getTodayStr() && saved.version === cfg.version) return;
+    } catch (e) {}
+
+    renderWelcomePopupModal(cfg);
+  }
+
+  function renderWelcomePopupModal(cfg) {
+    if (document.getElementById('ignisWelcomeModal')) return;
+    const modal = document.createElement('div');
+    modal.id = 'ignisWelcomeModal';
+    modal.className = 'modal-backdrop show';
+    modal.style.zIndex = '9999';
+    modal.innerHTML = [
+      '<div class="modal-box" style="max-width:480px; border:1px solid #f97316;">',
+        '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">',
+          '<span class="badge badge-orange">🔥 IGNIS CORP NOTICE</span>',
+          '<button type="button" class="btn btn-dark btn-sm" onclick="closeIgnisWelcomePopup()">✕</button>',
+        '</div>',
+        '<h3 style="margin-bottom:10px;">' + esc(cfg.title) + '</h3>',
+        '<div style="background:#10131a; border-left:3px solid #f97316; padding:12px 14px; border-radius:8px; font-size:13px; color:#e5e7eb; line-height:1.65; white-space:pre-line; margin-bottom:14px;">' + esc(cfg.body) + '</div>',
+        '<div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid #272c3a; padding-top:10px;">',
+          '<label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:#9ca3af; cursor:pointer;"><input type="checkbox" id="ignisHideTodayChk" style="width:15px; height:15px;" /> 오늘 하루 보지 않기</label>',
+          '<button type="button" class="btn btn-orange" onclick="closeIgnisWelcomePopup()">확인</button>',
+        '</div>',
+      '</div>'
+    ].join('');
+    document.body.appendChild(modal);
+  }
+
+  window.closeIgnisWelcomePopup = function () {
+    const chk = document.getElementById('ignisHideTodayChk');
+    const cfg = window._ignisPopupCfg || DEFAULT_POPUP;
+    if (chk && chk.checked) {
+      localStorage.setItem(HIDE_KEY, JSON.stringify({ date: getTodayStr(), version: cfg.version }));
+    }
+    document.getElementById('ignisWelcomeModal')?.remove();
+  };
+
+  function injectAdminPopupEditor() {
+    const adminSec = document.getElementById('adminPanelSection');
+    if (!adminSec || document.getElementById('ignisAdminPopupBox')) return;
+    const box = document.createElement('div');
+    box.id = 'ignisAdminPopupBox';
+    box.style.cssText = 'border-top:1px solid #272c3a; padding-top:16px; margin-top:16px;';
+    box.innerHTML = [
+      '<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">',
+        '<strong style="font-size:15px; color:#fff;">📣 홈페이지 접속 안내 팝업 설정</strong>',
+        '<label style="display:flex; align-items:center; gap:6px; font-size:12.5px; color:#fdba74;"><input type="checkbox" id="admPopEnabled" checked style="width:15px; height:15px;" /> 팝업 켜기(ON)</label>',
+      '</div>',
+      '<div class="form-group"><input type="text" id="admPopTitle" placeholder="팝업 제목 입력" /></div>',
+      '<div class="form-group"><textarea id="admPopBody" rows="4" placeholder="손님 접속 시 띄울 안내 문구를 입력하세요."></textarea></div>',
+      '<div class="btn-group" style="justify-content:flex-end;">',
+        '<button type="button" class="btn btn-dark btn-sm" onclick="previewIgnisPopup()">👁 미리보기</button>',
+        '<button type="button" class="btn btn-orange btn-sm" onclick="saveIgnisPopup()">💾 팝업 저장 및 배포</button>',
+      '</div>'
+    ].join('');
+    adminSec.appendChild(box);
+    if (window._ignisPopupCfg) fillPopupEditor(window._ignisPopupCfg);
+  }
+
+  function fillPopupEditor(cfg) {
+    const en = document.getElementById('admPopEnabled');
+    const ti = document.getElementById('admPopTitle');
+    const bo = document.getElementById('admPopBody');
+    if (en) en.checked = Boolean(cfg.enabled);
+    if (ti && !ti.value) ti.value = cfg.title || '';
+    if (bo && !bo.value) bo.value = cfg.body || '';
+  }
+
+  window.previewIgnisPopup = function () {
+    const title = document.getElementById('admPopTitle')?.value.trim() || DEFAULT_POPUP.title;
+    const body = document.getElementById('admPopBody')?.value.trim() || DEFAULT_POPUP.body;
+    renderWelcomePopupModal({ enabled: true, version: 'preview', title, body });
+  };
+
+  window.saveIgnisPopup = async function () {
+    const enabled = Boolean(document.getElementById('admPopEnabled')?.checked);
+    const title = document.getElementById('admPopTitle')?.value.trim() || '';
+    const body = document.getElementById('admPopBody')?.value.trim() || '';
+    const nextCfg = { enabled, version: 'v-' + Date.now(), title, body };
+    const { error } = await db.rpc('save_store_setting_secure', {
+      p_admin_code: state.adminToken || state.staffToken, p_key: 'welcome_popup_config', p_value: JSON.stringify(nextCfg)
+    });
+    if (error) { alert('저장 실패: ' + error.message); return; }
+    window._ignisPopupCfg = nextCfg;
+    alert('✅ 접속 안내 팝업이 저장되어 모든 방문자에게 즉시 적용됩니다!');
+  };
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    injectAdminPopupEditor();
+  };
+  setTimeout(initAndShowPopup, 300);
+})();
+// =========================================================
+// [추가 기능 - 파트 3/3] 도매 단가 협상 & 실시간 역제안 마진 시뮬레이터
+// =========================================================
+(function initIgnisWholesaleSimulator() {
+  function injectWholesaleSimulatorBox() {
+    const adminSec = document.getElementById('adminPanelSection');
+    if (!adminSec || document.getElementById('ignisWholesaleSimBox')) return;
+
+    const box = document.createElement('div');
+    box.id = 'ignisWholesaleSimBox';
+    box.style.cssText = 'border-top:1px solid #272c3a; padding-top:16px; margin-top:16px;';
+    box.innerHTML = [
+      '<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">',
+        '<div>',
+          '<strong style="font-size:15px; color:#fff;">🤝 도매 단가 협상 · 실시간 역제안 마진 시뮬레이터</strong>',
+          '<div class="card-sub">벌목장·환경미화 납품자나 거래처가 제시한 단가(또는 역제안 단가) 입력 시 남는 마진율과 순수익을 즉시 계산합니다.</div>',
+        '</div>',
+      '</div>',
+      '<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; background:#10131a; padding:12px; border-radius:8px; margin-bottom:10px;">',
+        '<div><label style="font-size:11px; color:#9ca3af;">협상 품목 선택</label><select id="wsSimItemSelect" onchange="calcWholesaleSim()"></select></div>',
+        '<div><label style="font-size:11px; color:#9ca3af;">상대 제안 / 역제안 단가(원)</label><input type="number" id="wsSimPriceInput" min="1" value="1000" oninput="calcWholesaleSim()" /></div>',
+        '<div><label style="font-size:11px; color:#9ca3af;">거래 수량(개)</label><input type="number" id="wsSimQtyInput" min="1" value="500" oninput="calcWholesaleSim()" /></div>',
+      '</div>',
+      '<div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">',
+        '<button type="button" class="btn btn-dark btn-sm" onclick="setWsTargetMargin(5)">순마진 5% 역제안가</button>',
+        '<button type="button" class="btn btn-dark btn-sm" onclick="setWsTargetMargin(10)">순마진 10% 역제안가</button>',
+        '<button type="button" class="btn btn-dark btn-sm" onclick="setWsTargetMargin(15)">순마진 15% 역제안가</button>',
+        '<button type="button" class="btn btn-orange btn-sm" onclick="copyWsCounterMessage()">📋 디스코드 역제안 멘트 복사</button>',
+      '</div>',
+      '<div id="wsSimOutputBox" style="background:#0d1016; border:1px solid #272c3a; border-left:4px solid #22c55e; border-radius:8px; padding:12px; font-size:13px; line-height:1.6;"></div>'
+    ].join('');
+
+    adminSec.appendChild(box);
+  }
+
+  function syncWsItemOptions() {
+    const sel = document.getElementById('wsSimItemSelect');
+    if (!sel || state.items.length === 0) return;
+    const prev = sel.value;
+    sel.innerHTML = state.items.map(it =>
+      '<option value="' + it.id + '">[' + esc(it.hall) + '] ' + esc(it.name) + ' (판매가 ' + Number(it.sell_price).toLocaleString() + '원)</option>'
+    ).join('');
+    if (prev) sel.value = prev;
+    calcWholesaleSim();
+  }
+
+  window.setWsTargetMargin = function (pct) {
+    const sel = document.getElementById('wsSimItemSelect');
+    const it = state.items.find(x => Number(x.id) === Number(sel?.value));
+    if (!it) return;
+    const fee = Math.max(0, parseFloat(document.getElementById('admFeeRateInput')?.value) || 0);
+    const sell = Number(it.sell_price) || 0;
+    const rec = Math.max(100, Math.floor((sell * (1 - (pct + fee) / 100)) / 100) * 100);
+    document.getElementById('wsSimPriceInput').value = rec;
+    calcWholesaleSim();
+  };
+
+  window.calcWholesaleSim = function () {
+    const sel = document.getElementById('wsSimItemSelect');
+    const out = document.getElementById('wsSimOutputBox');
+    const it = state.items.find(x => Number(x.id) === Number(sel?.value));
+    if (!it || !out) return;
+
+    const offer = Math.max(1, parseInt(document.getElementById('wsSimPriceInput')?.value, 10) || 0);
+    const qty = Math.max(1, parseInt(document.getElementById('wsSimQtyInput')?.value, 10) || 1);
+    const feeRate = Math.max(0, parseFloat(document.getElementById('admFeeRateInput')?.value) || 0);
+    const sell = Number(it.sell_price) || 0;
+
+    const feeUnit = Math.floor(sell * (feeRate / 100));
+    const netUnit = sell - offer - feeUnit;
+    const netPct = sell > 0 ? ((netUnit / sell) * 100).toFixed(1) : '0.0';
+    const netTotal = netUnit * qty;
+    const payTotal = offer * qty;
+    const color = netUnit < 0 ? '#ef4444' : (Number(netPct) >= 10 ? '#22c55e' : '#fbbf24');
+
+    out.style.borderLeftColor = color;
+    out.innerHTML = [
+      '<div>• <strong>' + esc(it.name) + '</strong> 매장 구매가(살 때): <strong>' + sell.toLocaleString() + '원</strong> · 공금(' + feeRate + '%): <strong>-' + feeUnit.toLocaleString() + '원/개</strong></div>',
+      '<div>• 납품 지급 총액 (' + qty.toLocaleString() + '개): <strong style="color:#fff;">' + payTotal.toLocaleString() + '원</strong></div>',
+      '<div style="font-size:14px; margin-top:4px;">• 이그니스 상사 실질 순마진: <strong style="color:' + color + ';">' + netPct + '% (' + (netTotal >= 0 ? '+' : '') + netTotal.toLocaleString() + '원 순수익)</strong></div>'
+    ].join('');
+  };
+
+  window.copyWsCounterMessage = function () {
+    const sel = document.getElementById('wsSimItemSelect');
+    const it = state.items.find(x => Number(x.id) === Number(sel?.value));
+    const offer = parseInt(document.getElementById('wsSimPriceInput')?.value, 10) || 0;
+    const qty = parseInt(document.getElementById('wsSimQtyInput')?.value, 10) || 1;
+    if (!it) return;
+    const msg = '[이그니스 상사 도매 단가 역제안] 품목: ' + it.name + ' / 수량: ' + qty.toLocaleString() + '개 / 제안 단가: 개당 ' + offer.toLocaleString() + '원 (총 ' + (offer * qty).toLocaleString() + '원) 으로 거래 가능하실까요?';
+    navigator.clipboard.writeText(msg).then(() => alert('디스코드/인게임 전달용 역제안 멘트가 복사되었습니다!'));
+  };
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    injectWholesaleSimulatorBox();
+    syncWsItemOptions();
+  };
+})();
