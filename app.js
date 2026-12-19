@@ -1156,3 +1156,23 @@ window.saveAdminItem = async function (id) {
   await refreshAllData();
   alert('✅ 시세 및 재고 수량이 저장되었습니다!');
 };
+// =========================================================
+// [버그 수정] 직원 로그인(verify_staff_login) 단일 JSONB 호출로 교체
+// =========================================================
+document.getElementById('btnStaffLogin')?.addEventListener('click', async function (e) {
+  e.stopImmediatePropagation();
+  const code = prompt('발급받은 직원 보안 코드(IGN-...)를 입력하세요:');
+  if (!code) return;
+  const { data, error } = await db.rpc('verify_staff_login', {
+    p_payload: { code: code.trim(), device_token: getDeviceToken() }
+  });
+  if (error || !data?.success) {
+    alert(data?.reason || error?.message || '인증 실패');
+    return;
+  }
+  state.staffToken = code.trim();
+  state.currentStaff = data;
+  sessionStorage.setItem('ignis_staff_token', state.staffToken);
+  sessionStorage.setItem('ignis_current_staff', JSON.stringify(data));
+  await refreshAllData();
+}, true);
