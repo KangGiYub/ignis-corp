@@ -1288,3 +1288,95 @@ document.getElementById('btnStaffLogin')?.addEventListener('click', async functi
     }
   };
 })();
+// =========================================================
+// [신규 기능] 직원 개인 보유 재고 직접 입고(+) 및 재량 판매·출고(-)
+// =========================================================
+(function initStaffOwnStockAdjuster() {
+  function injectStaffAdjustButtons() {
+    const transferBtn = document.getElementById('btnOpenTransferModal');
+    if (!transferBtn || document.getElementById('btnStaffStockIn')) return;
+
+    const inBtn = document.createElement('button');
+    inBtn.type = 'button';
+    inBtn.id = 'btnStaffStockIn';
+    inBtn.className = 'btn btn-blue btn-sm';
+    inBtn.textContent = '📥 내 재고 입고 (+)';
+    inBtn.onclick = () => openStaffOwnStockModal('IN');
+
+    const outBtn = document.createElement('button');
+    outBtn.type = 'button';
+    outBtn.id = 'btnStaffStockOut';
+    outBtn.className = 'btn btn-red btn-sm';
+    outBtn.textContent = '📤 재량 판매·출고 (-)';
+    outBtn.onclick = () => openStaffOwnStockModal('OUT');
+
+    transferBtn.parentNode.insertBefore(inBtn, transferBtn);
+    transferBtn.parentNode.insertBefore(outBtn, transferBtn);
+  }
+
+  window.openStaffOwnStockModal = function (mode) {
+    if (!state.currentStaff) return;
+    const isIn = mode === 'IN';
+    const myName = state.currentStaff.name;
+
+    let optionsHtml = '';
+    if (isIn) {
+      optionsHtml = state.items.map(it =>
+        '<option value="' + it.id + '" data-stack="' + (it.stack_size || 100) + '">[' + esc(it.hall) + '] ' + esc(it.name) + ' (전체 재고 ' + it.stock + '개)</option>'
+      ).join('');
+    } else {
+      const myStocks = state.staffStocks.filter(s => s.staff_name === myName && Number(s.qty) > 0);
+      if (myStocks.length === 0) {
+        alert('현재 출고할 수 있는 개인 보유 재고가 없습니다.');
+        return;
+      }
+      optionsHtml = myStocks.map(s => {
+        const it = state.items.find(x => Number(x.id) === Number(s.item_id));
+        return '<option value="' + s.item_id + '" data-stack="' + (it?.stack_size || 100) + '">' + esc(s.item_name) + ' (내 보유 ' + s.qty + '개)</option>';
+      }).join('');
+    }
+
+    openModal([
+      '<h3>' + (isIn ? '📥 내 보유 재고 입고 등록 (+)' : '📤 재량 판매 · 출고 처리 (-)') + '</h3>',
+      '<p class="card-sub" style="margin-bottom:12px;">' + (isIn ? '채굴·매입 등으로 본인이 확보한 물량을 개인 재고 및 매장 총재고에 반영합니다.' : '본인이 보관 중인 물량을 재량껏 손님에게 직판매하거나 사용하여 차감합니다.') + '</p>',
+      '<div class="form-group"><label>품목 선택</label><select id="stAdjItemSel">' + optionsHtml + '</select></div>',
+      '<div class="form-group"><label>수량 (개)</label><input type="number" id="stAdjQtyInput" min="1" value="100" /></div>',
+      '<div class="btn-group" style="margin-bottom:12px;">',
+        '<button type="button" class="btn btn-dark btn-sm" onclick="document.getElementById(\'stAdjQtyInput\').value=Number(document.getElementById(\'stAdjItemSel\').selectedOptions[0]?.dataset.stack||100)">1세트</button>',
+        '<button type="button" class="btn btn-orange btn-sm" onclick="document.getElementById(\'stAdjQtyInput\').value=Number(document.getElementById(\'stAdjQtyInput\').value)+Number(document.getElementById(\'stAdjItemSel\').selectedOptions[0]?.dataset.stack||100)*5">+5세트</button>',
+      '</div>',
+      '<div class="form-group"><label>' + (isIn ? '입고 사유 (예: 광산 직영 채굴, 현장 직매입)' : '출고/판매 사유 (예: 인게임 직판매 48만원, 제작 사용)') + '</label><input type="text" id="stAdjReasonInput" placeholder="사유 및 금액 메모 입력" /></div>',
+      '<div class="btn-group" style="justify-content:flex-end;">',
+        '<button type="button" class="btn btn-dark" onclick="closeModal()">취소</button>',
+        '<button type="button" class="btn ' + (isIn ? 'btn-blue' : 'btn-red') + '" onclick="submitStaffOwnStockAdjust(\'' + mode + '\')">' + (isIn ? '입고 확정' : '출고 확정') + '</button>',
+      '</div>'
+    ].join(''));
+  };
+
+  window.submitStaffOwnStockAdjust = async function (mode) {
+    const itemId = Number(document.getElementById('stAdjItemSel')?.value);
+    const rawQty = Math.max(1, parseInt(document.getElementById('stAdjQtyInput')?.value, 10) || 0);
+    const reason = document.getElementById('stAdjReasonInput')?.value.trim() || '';
+    const delta = mode === 'IN' ? rawQty : -rawQty;
+
+    const { error } = await db.rpc('staff_adjust_own_stock_secure', {
+      p_staff_code: state.staffToken,
+      p_item_id: itemId,
+      p_delta: delta,
+      p_reason: reason
+    });
+    if (error) {
+      alert('처리 실패: ' + error.message);
+      return;
+    }
+    closeModal();
+    await refreshAllData();
+    alert(mode === 'IN' ? '✅ 개인 재고 및 매장 전체 재고에 입고 반영되었습니다.' : '✅ 재량 판매/출고 처리가 완료되었습니다.');
+  };
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    injectStaffAdjustButtons();
+  };
+})();
