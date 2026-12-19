@@ -1380,3 +1380,36 @@ document.getElementById('btnStaffLogin')?.addEventListener('click', async functi
     injectStaffAdjustButtons();
   };
 })();
+// =========================================================
+// [기능 보강] 거래현황에서 '거래완료' 건 개별 삭제 & 완료 내역 일괄 정리
+// =========================================================
+(function enableDeleteCompletedOrders() {
+  window.deleteCompletedOrder = async function (code) {
+    if (!confirm('[' + code + '] 거래완료 내역을 삭제하시겠습니까?\n(이미 반영된 창고 재고 수량은 그대로 유지됩니다)')) return;
+    await handleOrderAction(code, 'DELETE_SINGLE');
+  };
+
+  window.clearAllCompletedOrders = async function () {
+    if (!confirm('모든 거래완료 내역을 일괄 삭제하시겠습니까?')) return;
+    await handleOrderAction('', 'CLEAR_COMPLETED');
+  };
+
+  const prevRenderOrders = window.renderOrdersTable;
+  window.renderOrdersTable = function () {
+    prevRenderOrders.apply(this, arguments);
+    const tbody = document.getElementById('ordersTableBody');
+    const isStaff = Boolean(state.adminToken || state.currentStaff);
+    if (!tbody || !isStaff) return;
+
+    // 거래완료 행의 마지막 칸('-')을 [삭제] 버튼으로 교체
+    const rows = tbody.querySelectorAll('tr');
+    state.orders.forEach((o, idx) => {
+      if (o.status === '거래완료' && rows[idx]) {
+        const lastTd = rows[idx].lastElementChild;
+        if (lastTd) {
+          lastTd.innerHTML = '<button type="button" class="btn btn-red btn-sm" onclick="deleteCompletedOrder(\'' + esc(o.order_code) + '\')">삭제</button>';
+        }
+      }
+    });
+  };
+})();
