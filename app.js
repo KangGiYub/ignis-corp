@@ -1271,3 +1271,20 @@ document.getElementById('btnStaffLogin')?.addEventListener('click', async functi
     updateStaffTerminalBody();
   };
 })();
+// =========================================================
+// [동기화] 직원 단말기 상단 출근/부재중 뱃지 좌측 위젯과 100% 일치
+// =========================================================
+(function syncStaffBadgeWithSidebar() {
+  const origRender = window.renderAll;
+  window.renderAll = async function () {
+    origRender.apply(this, arguments);
+    if (!state.currentStaff) return;
+    const { data } = await db.rpc('get_working_staff_public');
+    const isWorkingNow = Array.isArray(data) && data.some(m => m.name === state.currentStaff.name && m.is_working);
+    const title = document.getElementById('staffPanelTitle');
+    if (title) {
+      title.innerHTML = '🪪 ' + esc(state.currentStaff.name) + ' (' + esc(state.currentStaff.role) + ') 근무 단말기 ' +
+        (isWorkingNow ? '<span class="badge badge-green">🟢 근무중</span>' : '<span class="badge badge-red">🔴 부재중</span>');
+    }
+  };
+})();
