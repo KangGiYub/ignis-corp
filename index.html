@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IGNIS CORP | 이그니스 상사 공식 거래소</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://jsdelivr.net"></script>
+</head>
+<body>
+  <header class="top-header">
+    <div class="header-inner">
+      <div class="brand-box" id="brandLogo">
+        <div>
+          <div class="brand-title">IGNIS <span>CORP</span> · 이그니스 상사</div>
+          <div class="brand-sub">광산 직영 제련 · 자원 중계 · 프리미엄 특설 거래소</div>
+        </div>
+      </div>
+
+      <nav class="nav-bar" id="mainNavBar">
+        <button type="button" class="nav-btn active" data-hall="ALL">전체 로비</button>
+        <button type="button" class="nav-btn" data-hall="1관 광산주력관">1관 광산주력관</button>
+        <button type="button" class="nav-btn" data-hall="2관 벌목·미화관">2관 벌목·미화관</button>
+        <button type="button" class="nav-btn" data-hall="3관 프리미엄 특설관">3관 프리미엄 특설관</button>
+        <button type="button" class="nav-btn" data-hall="NOTICE">공지사항</button>
+        <button type="button" class="nav-btn outline" id="btnNavHistory">거래현황</button>
+        <button type="button" class="nav-btn outline" id="btnMyOrders">📋 내 신청 조회</button>
+        <button type="button" class="nav-btn" id="btnOpenCart" style="border-color:#f97316;">🛒 장바구니 (<span id="cartCountBadge">0</span>)</button>
+        <button type="button" class="nav-btn" id="btnStaffLogin">직원 로그인</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="main-container" id="mainLayout">
+    <!-- 법인(CORP) 모드 전환 시에만 표시되는 좌측 근무자 위젯 -->
+    <aside id="corpSidebar" class="hidden">
+      <div class="card">
+        <div class="card-title" style="margin-bottom:6px;">🟢 실시간 근무 담당자</div>
+        <div class="card-sub" id="sidebarHoursText" style="margin-bottom:12px;"></div>
+        <div id="workingStaffList"></div>
+      </div>
+    </aside>
+
+    <section id="contentArea" style="display:flex; flex-direction:column; gap:18px;">
+      <!-- 상단 배너 -->
+      <div class="hero-banner" id="heroBanner">
+        <div>
+          <span class="badge badge-orange" id="storeStatusBadge">🟢 실시간 시세 가동중</span>
+          <h2 style="font-size:22px; margin:8px 0 4px;">이그니스 상사(IGNIS CORP) 공식 자원 거래소</h2>
+          <p class="card-sub" id="heroHoursText">광산 직영 주괴부터 벌목·미화 자원, 프리미엄 특설 품목까지 투명한 시세로 거래합니다.</p>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; min-width:260px;">
+          <input type="text" id="globalSearchInput" placeholder="품목명 검색 (예: 철주괴, 나무, 확장권)" />
+        </div>
+      </div>
+
+      <!-- 로비 단골 즐겨찾기 카드 -->
+      <div class="card hidden" id="lobbyFavCard" style="border-left:4px solid #f97316;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">⭐ 내 단골 품목 즐겨찾기</div>
+            <div class="card-sub">별표(☆)로 고정한 품목을 관 이동 없이 바로 거래할 수 있습니다.</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:42px;">해제</th><th>관 구분</th><th>품목명</th><th>상점에 판매가(팔 때)</th><th>상점에서 구매가(살 때)</th><th>현재 재고</th><th>빠른 거래</th></tr>
+            </thead>
+            <tbody id="lobbyFavTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3관 안내 카드 -->
+      <div class="card" id="hallGuideSection">
+        <div class="card-header">
+          <div>
+            <div class="card-title">🏛 거래소 3관 안내 (관 클릭 시 시세표 열기)</div>
+            <div class="card-sub">손님 기준으로 '상점에 판매가(팔 때)'와 '상점에서 구매가(살 때)'가 명확히 구분되어 있습니다.</div>
+          </div>
+        </div>
+        <div class="hall-grid">
+          <div class="hall-card" data-hall="1관 광산주력관">
+            <h4>⛏️ 1관: 광산 주력관</h4>
+            <p>철주괴 · 금주괴 · 구리주괴 · 석탄 · 숯 · 유황<br>광산 직영 채굴 및 제련 주력 품목</p>
+            <span class="badge badge-orange" id="countHall1">취급 0종</span>
+          </div>
+          <div class="hall-card" data-hall="2관 벌목·미화관">
+            <h4>🌲 2관: 벌목 · 미화관</h4>
+            <p>나무 · 알루미늄 · 화약 · 전자제어부품<br>벌목장 및 환경미화 자원 위탁 매입·중계</p>
+            <span class="badge badge-orange" id="countHall2">취급 0종</span>
+          </div>
+          <div class="hall-card" data-hall="3관 프리미엄 특설관">
+            <h4>👑 3관: 프리미엄 특설관</h4>
+            <p>가방·창고·차고 확장권 · 시즌 한정 이벤트템<br>편의 이용권 및 특설 품목 게임재화 거래</p>
+            <span class="badge badge-orange" id="countHall3">취급 0종</span>
+          </div>
+        </div>
+      </div>
+      <!-- 시세 테이블 섹션 -->
+      <div class="card hidden" id="itemListSection">
+        <div class="card-header">
+          <div>
+            <div class="card-title" id="itemListTitle">시세표</div>
+            <div class="card-sub">☆ 별표를 누르면 전체 로비 상단에 즐겨찾기로 고정됩니다.</div>
+          </div>
+          <button type="button" class="btn btn-dark btn-sm" id="btnBackToLobby">← 전체 로비로</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th style="width:42px;">⭐</th><th>관 구분</th><th>품목명</th><th>설명</th><th>상점에 판매가(팔 때)</th><th>상점에서 구매가(살 때)</th><th>현재 재고</th><th>거래 신청</th></tr>
+            </thead>
+            <tbody id="publicItemTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 공지사항 섹션 -->
+      <div class="card hidden" id="noticeSection">
+        <div class="card-header">
+          <div class="card-title">📢 이그니스 상사 공지사항</div>
+        </div>
+        <div id="noticeListContainer"></div>
+      </div>
+
+      <!-- 거래현황 섹션 -->
+      <div class="card hidden" id="ordersSection">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📋 실시간 거래 예약 및 처리 현황</div>
+            <div class="card-sub">승인된 거래는 본인 연락처 인증 후 담당자 연락처를 확인할 수 있습니다.</div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>거래번호</th><th>구분</th><th>품목</th><th>수량 / 금액</th><th>신청자</th><th>상태</th><th>담당자</th><th>관리</th></tr>
+            </thead>
+            <tbody id="ordersTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 직원 근무 단말기 (법인 모드 및 직원 로그인 시 표시) -->
+      <div class="card hidden" id="staffPanelSection" style="border-left:4px solid #22c55e;">
+        <div class="card-header">
+          <div>
+            <div class="card-title" id="staffPanelTitle">🪪 직원 전용 근무 단말기</div>
+            <div class="card-sub">출퇴근 상태 전환 및 동료에게 보유 재고 인계 처리</div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-green btn-sm" id="btnToggleStaffWork">🟢 출근/퇴근 전환</button>
+            <button type="button" class="btn btn-orange btn-sm" id="btnOpenTransferModal">🔄 동료에게 재고 인계</button>
+            <button type="button" class="btn btn-dark btn-sm" id="btnStaffLogout">로그아웃</button>
+          </div>
+        </div>
+        <div id="myStaffStocksBox" style="font-size:13px; color:#d1d5db;"></div>
+      </div>
+
+      <!-- 사장님(대표이사) 통합 관리 패널 (Shift + ' 로 로그인) -->
+      <div class="card hidden" id="adminPanelSection" style="border-left:4px solid #f97316;">
+        <div class="card-header">
+          <div>
+            <div class="card-title">🔥 이그니스 상사(IGNIS CORP) 대표 제어 패널</div>
+            <div class="card-sub">1인 운영(SOLO) ↔ 3,000만 원 법인(CORP) 모드 전환, 목표 마진율 계산, 시세·재고·인사 관리</div>
+          </div>
+          <div class="btn-group">
+            <button type="button" class="btn btn-blue btn-sm" id="btnToggleOpMode">운영 모드 전환</button>
+            <button type="button" class="btn btn-orange btn-sm" id="btnOpenNewItemModal">+ 신규 품목 등록</button>
+            <button type="button" class="btn btn-dark btn-sm" id="btnAdminLogout">관리자 잠금</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; background:#10131a; padding:10px 12px; border-radius:8px; margin-bottom:14px;">
+          <span style="font-size:12px; color:#9ca3af;">공금(%)</span>
+          <input type="number" id="admFeeRateInput" value="0" min="0" max="50" style="width:65px; text-align:center;" />
+          <span style="font-size:12px; color:#9ca3af;">목표 순마진(%)</span>
+          <input type="number" id="admTargetMarginInput" value="15" min="0" max="80" style="width:65px; text-align:center; color:#fbbf24; font-weight:700;" />
+          <button type="button" class="btn btn-orange btn-sm" id="btnCalcCustomMargin">🧮 수동 마진 + 수급 자동 계산</button>
+          <button type="button" class="btn btn-green btn-sm" id="btnApplyAllPrices">💾 계산된 시세 일괄 적용</button>
+        </div>
+
+        <div class="table-wrap" style="margin-bottom:18px;">
+          <table>
+            <thead>
+              <tr><th>관 구분</th><th>품목명</th><th>상점에 판매가(팔 때)</th><th>상점에서 구매가(살 때)</th><th>재고</th><th>상태 / 추천 분석</th><th>관리</th></tr>
+            </thead>
+            <tbody id="adminItemTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- 법인(CORP) 모드 전환 시 열리는 직원 인사 관리 영역 -->
+        <div id="adminStaffManageBox" class="hidden" style="border-top:1px solid #272c3a; padding-top:14px;">
+          <div class="card-title" style="font-size:15px; margin-bottom:10px;">👥 임직원 코드 발급 및 인사 관리 (법인 모드)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+            <input type="text" id="newStaffName" placeholder="직원 인게임 닉네임" style="width:160px;" />
+            <select id="newStaffRole" style="width:120px;"><option value="지배인">지배인</option><option value="정직원" selected>정직원</option><option value="수습사원">수습사원</option></select>
+            <input type="text" id="newStaffContact" placeholder="인게임 연락처" style="width:150px;" />
+            <button type="button" class="btn btn-orange btn-sm" id="btnAddStaff">+ 직원 코드 발급</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>이름</th><th>직급</th><th>연락처</th><th>보안 코드</th><th>근무 상태</th><th>관리</th></tr></thead>
+              <tbody id="adminStaffTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 범용 모달 컨테이너 (단건 예약, 장바구니, 내 신청 조회, 신규 품목, 재고 인계) -->
+  <div class="modal-backdrop" id="universalModal">
+    <div class="modal-box" id="universalModalContent"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
