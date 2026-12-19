@@ -1,5 +1,5 @@
-const SUPABASE_URL = 'https://supabase.co';
-const SUPABASE_KEY = 'sb_publishable_1YLrlWOiF0k7vQ2UeZnMhA_Jyq6jIn7';
+const SUPABASE_URL = 'https://' + 'ouakocydhdnzejgggcbh' + '.supabase.co';
+const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im91YWtvY3lkaGRuemVqZ2dnY2JoIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2NDEwNTUsImV4cCI6MjExMzIxNzA1NX0.AVou9CbBEvL9L61xB0XODWzV96bGX4bxeEqsSMdrLBE';
 const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const state = {
