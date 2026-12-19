@@ -1042,3 +1042,90 @@ function openTransferStockModal() {
     syncWsItemOptions();
   };
 })();
+// =========================================================
+// [UI 개편] 대표 제어 패널 4단 탭 분리 & 법인 직급(부사장 포함) 확장
+// =========================================================
+(function initAdminPanelTabLayout() {
+  let activeAdminTab = 'ITEMS'; // ITEMS | WHOLESALE | POPUP | STAFF
+
+  window.switchIgnisAdminTab = function (tabName) {
+    activeAdminTab = tabName;
+    applyAdminTabVisibility();
+  };
+
+  function applyAdminTabVisibility() {
+    const adminSec = document.getElementById('adminPanelSection');
+    if (!adminSec || adminSec.classList.contains('hidden')) return;
+
+    // 1. 탭 바가 없으면 패널 상단 헤더 바로 아래에 자동 생성
+    let tabBar = document.getElementById('ignisAdminTabBar');
+    if (!tabBar) {
+      const header = adminSec.querySelector('.card-header');
+      tabBar = document.createElement('div');
+      tabBar.id = 'ignisAdminTabBar';
+      tabBar.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid #272c3a; padding-bottom:12px; margin-bottom:14px;';
+      header.parentNode.insertBefore(tabBar, header.nextSibling);
+    }
+
+    const isCorp = state.opMode === 'CORP';
+    const tabs = [
+      { id: 'ITEMS', label: '📊 시세 · 재고 관리' },
+      { id: 'WHOLESALE', label: '🤝 도매 협상 · 역제안' },
+      { id: 'POPUP', label: '📣 접속 팝업 · 공지' }
+    ];
+    if (isCorp) {
+      tabs.push({ id: 'STAFF', label: '👥 임직원 인사 (사장·부사장·직원)' });
+    } else if (activeAdminTab === 'STAFF') {
+      activeAdminTab = 'ITEMS';
+    }
+
+    tabBar.innerHTML = tabs.map(t => {
+      const isAct = activeAdminTab === t.id;
+      return '<button type="button" class="btn ' + (isAct ? 'btn-orange' : 'btn-dark') + ' btn-sm" onclick="switchIgnisAdminTab(\'' + t.id + '\')">' + t.label + '</button>';
+    }).join('');
+
+    // 2. 법인 모드 직급 선택창에 '부사장' 추가
+    const roleSel = document.getElementById('newStaffRole');
+    if (roleSel && !roleSel.querySelector('option[value="부사장"]')) {
+      roleSel.innerHTML = [
+        '<option value="부사장">부사장 (총괄 권한)</option>',
+        '<option value="지배인">지배인 (현장 총괄)</option>',
+        '<option value="정직원" selected>정직원</option>',
+        '<option value="수습사원">수습사원</option>'
+      ].join('');
+    }
+
+    // 3. 선택된 탭에 해당하는 구역만 표시 (스크롤 없이 한눈에 관리)
+    const marginBar = document.getElementById('admFeeRateInput')?.parentElement;
+    const itemTableWrap = document.getElementById('adminItemTableBody')?.closest('.table-wrap');
+    const wsBox = document.getElementById('ignisWholesaleSimBox');
+    const popBox = document.getElementById('ignisAdminPopupBox');
+    const staffBox = document.getElementById('adminStaffManageBox');
+
+    if (marginBar) marginBar.classList.toggle('hidden', activeAdminTab !== 'ITEMS');
+    if (itemTableWrap) itemTableWrap.classList.toggle('hidden', activeAdminTab !== 'ITEMS');
+    if (wsBox) {
+      wsBox.style.borderTop = 'none';
+      wsBox.style.marginTop = '0';
+      wsBox.style.paddingTop = '0';
+      wsBox.classList.toggle('hidden', activeAdminTab !== 'WHOLESALE');
+    }
+    if (popBox) {
+      popBox.style.borderTop = 'none';
+      popBox.style.marginTop = '0';
+      popBox.style.paddingTop = '0';
+      popBox.classList.toggle('hidden', activeAdminTab !== 'POPUP');
+    }
+    if (staffBox) {
+      staffBox.style.borderTop = 'none';
+      staffBox.style.paddingTop = '0';
+      staffBox.classList.toggle('hidden', !isCorp || activeAdminTab !== 'STAFF');
+    }
+  }
+
+  const prevRender = window.renderAll;
+  window.renderAll = function () {
+    prevRender.apply(this, arguments);
+    applyAdminTabVisibility();
+  };
+})();
