@@ -1129,3 +1129,30 @@ function openTransferStockModal() {
     applyAdminTabVisibility();
   };
 })();
+// =========================================================
+// [버그 수정] 시세·재고 수동 [저장] 즉시 반영 & 직원 로그인 연동
+// =========================================================
+window.saveAdminItem = async function (id) {
+  const buy = parseInt(document.getElementById('admBuy_' + id)?.value, 10);
+  const sell = parseInt(document.getElementById('admSell_' + id)?.value, 10);
+  const stock = parseInt(document.getElementById('admStock_' + id)?.value, 10);
+  if (Number.isNaN(buy) || Number.isNaN(sell) || Number.isNaN(stock)) {
+    alert('숫자를 정확히 입력해 주세요.');
+    return;
+  }
+  const { error } = await db.rpc('admin_manage_item_secure', {
+    p_admin_code: state.adminToken || state.staffToken,
+    p_action: 'UPDATE',
+    p_item_id: Number(id),
+    p_buy_price: buy,
+    p_sell_price: sell,
+    p_stock: stock
+  });
+  if (error) {
+    alert('저장 실패: ' + error.message);
+    return;
+  }
+  delete state.recPrices[id];
+  await refreshAllData();
+  alert('✅ 시세 및 재고 수량이 저장되었습니다!');
+};
